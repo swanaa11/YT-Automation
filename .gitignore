@@ -1,0 +1,36 @@
+# ── Runtime data ──────────────────────────────────────────────
+data/state/*
+data/logs/*
+data/cache/*
+data/runs/*
+!data/state/.gitkeep
+!data/logs/.gitkeep
+!data/cache/.gitkeep
+!data/runs/.gitkeep
+
+# ── Secrets ───────────────────────────────────────────────────
+.env
+*.env
+!*.env.example
+client_secret.json
+token.json
+credentials.json
+*.pem
+
+# ── Python ────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# ── Node / n8n ────────────────────────────────────────────────
+node_modules/
+.n8n/
+
+# ── OS / editors ──────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

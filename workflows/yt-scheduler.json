@@ -1,0 +1,79 @@
+{
+  "name": "YT — 01 Daily Scheduler",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7,19 * * *"
+            }
+          ]
+        }
+      },
+      "id": "yt-scheduler-0",
+      "name": "Twice Daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.EMAIL_TO }}",
+        "subject": "={{ $env.EMAIL_TOPIC_SUBJECT }}",
+        "emailType": "text",
+        "message": "Hi!\n\nTime for today's YouTube Short. Please reply to this email with the topic in this exact format:\n\nTopic:\n<your topic>\n\nReference Short (Optional):\n<url>\n\nAdditional Notes (Optional):\n<any notes>\n\nYour reply will be picked up automatically and a brand-new original Short will be researched, scripted, voiced, edited and uploaded. You'll get a confirmation email when it's live.\n",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "={{ $env.EMAIL_TOPIC_SENDER_NAME }}"
+        }
+      },
+      "id": "yt-scheduler-1",
+      "name": "Send Topic Request Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    }
+  ],
+  "connections": {
+    "Twice Daily": {
+      "main": [
+        [
+          {
+            "node": "Send Topic Request Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "yt-scheduler",
+  "tags": []
+}

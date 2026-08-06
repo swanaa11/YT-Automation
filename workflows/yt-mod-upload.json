@@ -1,0 +1,214 @@
+{
+  "name": "YT — 10 Module Upload",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "yt-mod-upload-59",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "test -s {{ $json.run_dir }}/video.mp4 && ffprobe -v error -show_entries format=duration -of csv=p=0 {{ $json.run_dir }}/video.mp4"
+      },
+      "id": "yt-mod-upload-60",
+      "name": "Validate Video File",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        200,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "filePath": "={{ $json.run_dir }}/video.mp4",
+        "dataPropertyName": "data"
+      },
+      "id": "yt-mod-upload-61",
+      "name": "Load Video Binary",
+      "type": "n8n-nodes-base.readBinaryFile",
+      "typeVersion": 1,
+      "position": [
+        400,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "upload",
+        "title": "={{ $json.title }}",
+        "regionCode": "US",
+        "categoryId": "24",
+        "binaryProperty": "data",
+        "options": {
+          "description": "={{ $json.description }}",
+          "tags": "={{ $json.tags_csv }}",
+          "privacyStatus": "={{ $json.privacy_status }}",
+          "notifySubscribers": false,
+          "selfDeclaredMadeForKids": false,
+          "publicStatsViewable": true,
+          "embeddable": true,
+          "license": "youtube"
+        }
+      },
+      "id": "yt-mod-upload-62",
+      "name": "Upload to YouTube",
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        600,
+        0
+      ],
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "",
+          "name": "YouTube account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// Build upload.json content from the YouTube node output\nconst yt = $input.first().json;\nconst vid = yt.id || '';\nconst title = $('When Executed by Another Workflow').first().json.title || '';\nreturn [{\n  json: {\n    ...$input.first().json,\n    upload_b64: Buffer.from(JSON.stringify({\n      ok: vid ? true : false,\n      video_id: vid,\n      url: vid ? 'https://youtu.be/' + vid : '',\n      title: title,\n      privacy: $env.YOUTUBE_UPLOAD_PRIVACY || 'unlisted',\n      uploaded_at: new Date().toISOString(),\n    })).toString('base64'),\n  },\n}];\n"
+      },
+      "id": "yt-mod-upload-63",
+      "name": "Build upload.json Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "echo '{{ $json.upload_b64 }}' | base64 -d > {{ $json.run_dir }}/upload.json && echo WRITTEN"
+      },
+      "id": "yt-mod-upload-64",
+      "name": "Write upload.json",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// Re-attach the run context (run_dir, run_id, topic…) to the module output,\n// because Execute Command replaces the item. This keeps the chain alive.\nconst ctx = $('When Executed by Another Workflow').first().json;\nconst cur = $input.first().json;\nreturn [{ json: { ...ctx, ...cur } }];\n"
+      },
+      "id": "yt-mod-upload-65",
+      "name": "Attach Run Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Validate Video File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Video File": {
+      "main": [
+        [
+          {
+            "node": "Load Video Binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Video Binary": {
+      "main": [
+        [
+          {
+            "node": "Upload to YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to YouTube": {
+      "main": [
+        [
+          {
+            "node": "Build upload.json Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build upload.json Payload": {
+      "main": [
+        [
+          {
+            "node": "Write upload.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write upload.json": {
+      "main": [
+        [
+          {
+            "node": "Attach Run Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "yt-mod-upload",
+  "tags": []
+}

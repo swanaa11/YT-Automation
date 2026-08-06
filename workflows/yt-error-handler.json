@@ -1,0 +1,69 @@
+{
+  "name": "YT — 99 Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "yt-error-handler-66",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.EMAIL_TO }}",
+        "subject": "❌ YT Automation failed: {{ $json.workflow.name }}",
+        "emailType": "text",
+        "message": "An execution failed.\n\nWorkflow: {{ $json.workflow.name }}\nExecution: {{ $json.execution.id }}\nNode: {{ $json.error.node.name }}\nError: {{ $json.error.message }}\n\nRun dir: {{ $json.error.context.run_dir || 'n/a' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "yt-error-handler-67",
+      "name": "Email Execution Error",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Email Execution Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "yt-error-handler",
+  "tags": []
+}

@@ -1,0 +1,61 @@
+services:
+  n8n:
+    build: .
+    container_name: yt-automation
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    environment:
+      - N8N_HOST=${N8N_HOST:-0.0.0.0}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - N8N_SECURE_COOKIE=${N8N_SECURE_COOKIE:-false}
+      - N8N_RUNNERS_ENABLED=${N8N_RUNNERS_ENABLED:-true}
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-Asia/Kolkata}
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-}        # set a random 32+ char string!
+      - N8N_USER_MANAGEMENT_JWT_SECRET=${N8N_USER_MANAGEMENT_JWT_SECRET:-}
+      - EXECUTIONS_DATA_PRUNE=${EXECUTIONS_DATA_PRUNE:-true}
+      - EXECUTIONS_DATA_MAX_AGE=${EXECUTIONS_DATA_MAX_AGE:-336}
+      - NODES_EXCLUDE=${NODES_EXCLUDE:-}
+      # pipeline config (read by worker scripts + n8n expressions)
+      - EMAIL_TO=${EMAIL_TO:-}
+      - EMAIL_TOPIC_SUBJECT=${EMAIL_TOPIC_SUBJECT:-YouTube Shorts Topic Required}
+      - EMAIL_TOPIC_SENDER_NAME=${EMAIL_TOPIC_SENDER_NAME:-YT Shorts Bot}
+      - SCHEDULE_CRON=${SCHEDULE_CRON:-0 7,19 * * *}
+      - RUNS_DIR=/data/runs
+      - STATE_DIR=/data/state
+      - LOG_DIR=/data/logs
+      - CACHE_DIR=/data/cache
+      - STATE_DB=/data/state/yt_state.db
+      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      - YOUTUBE_REGION=${YOUTUBE_REGION:-IN}
+      - TREND_SEARCH_MAX_RESULTS=${TREND_SEARCH_MAX_RESULTS:-10}
+      - TREND_REFERENCE_ANALYZE=${TREND_REFERENCE_ANALYZE:-true}
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - LLM_MODEL=${LLM_MODEL:-gemini-2.5-flash}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://localhost:11434}
+      - PEXELS_API_KEY=${PEXELS_API_KEY:-}
+      - PIXABAY_API_KEY=${PIXABAY_API_KEY:-}
+      - EDGE_TTS_VOICE=${EDGE_TTS_VOICE:-}
+      - EDGE_TTS_VOICE_MAP=${EDGE_TTS_VOICE_MAP:-}
+      - TARGET_DURATION_S=${TARGET_DURATION_S:-45}
+      - MAX_DURATION_S=${MAX_DURATION_S:-60}
+      - MUSIC_VOLUME=${MUSIC_VOLUME:-0.16}
+      - DRAW_HOOK_TEXT=${DRAW_HOOK_TEXT:-true}
+      - HOOK_TEXT_COLOR=${HOOK_TEXT_COLOR:-white}
+      - HOOK_TEXT_SIZE=${HOOK_TEXT_SIZE:-84}
+      - UPLOAD_CATEGORY_ID=${UPLOAD_CATEGORY_ID:-24}
+      - YOUTUBE_UPLOAD_PRIVACY=${YOUTUBE_UPLOAD_PRIVACY:-unlisted}
+      - MAX_RETRIES=${MAX_RETRIES:-3}
+      - RETRY_BASE_WAIT_MIN=${RETRY_BASE_WAIT_MIN:-2}
+      - DEDUPE_WINDOW_DAYS=${DEDUPE_WINDOW_DAYS:-14}
+      - AUTO_MARK_EMAIL_READ=${AUTO_MARK_EMAIL_READ:-true}
+    env_file:
+      - .env
+    volumes:
+      - ./worker:/data/worker:ro     # worker scripts (read-only)
+      - ./data:/data                 # runs, state, logs, cache (persistent)
+    # user: "0:0"   # uncomment only if /data permissions cause trouble

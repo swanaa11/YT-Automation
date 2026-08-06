@@ -1,0 +1,84 @@
+{
+  "name": "YT — 05 Module Script",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "yt-mod-script-41",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 /data/worker/script_gen.py --dir {{ $json.run_dir }}"
+      },
+      "id": "yt-mod-script-42",
+      "name": "Run script_gen.py",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        200,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// Re-attach the run context (run_dir, run_id, topic…) to the module output,\n// because Execute Command replaces the item. This keeps the chain alive.\nconst ctx = $('When Executed by Another Workflow').first().json;\nconst cur = $input.first().json;\nreturn [{ json: { ...ctx, ...cur } }];\n"
+      },
+      "id": "yt-mod-script-43",
+      "name": "Attach Run Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Run script_gen.py",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run script_gen.py": {
+      "main": [
+        [
+          {
+            "node": "Attach Run Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "yt-mod-script",
+  "tags": []
+}

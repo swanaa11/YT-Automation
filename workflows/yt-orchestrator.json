@@ -1,0 +1,786 @@
+{
+  "name": "YT — 03 Orchestrator",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "yt-orchestrator-11",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// Prepare run dir + write request.json via Execute Command\nconst item = $input.first().json;\nconst runId = item.request_id || ('run-' + Date.now());\nconst runDir = $env.RUNS_DIR + '/' + runId;\nlet request = {\n  request_id: runId,\n  topic: item.topic || '',\n  reference_url: item.reference_url || '',\n  notes: item.notes || '',\n  source_email: item.source_email || '',\n  received_at: item.received_at || new Date().toISOString(),\n};\nconst requestB64 = Buffer.from(JSON.stringify(request)).toString('base64');\nreturn [{\n  json: { ...item, run_id: runId, run_dir: runDir, request_b64: requestB64 },\n}];\n"
+      },
+      "id": "yt-orchestrator-12",
+      "name": "Prepare Run",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "mkdir -p {{ $json.run_dir }} && echo '{{ $json.request_b64 }}' | base64 -d > {{ $json.run_dir }}/request.json && echo WRITTEN"
+      },
+      "id": "yt-orchestrator-13",
+      "name": "Write request.json",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        400,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 /data/worker/dedupe.py check-topic --topic '{{ $json.topic }}'"
+      },
+      "id": "yt-orchestrator-14",
+      "name": "Duplicate Topic Check",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        600,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dup-check",
+              "leftValue": "={{ $json.exitCode }}",
+              "rightValue": "1",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "yt-orchestrator-15",
+      "name": "Is Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $env.EMAIL_TO }}",
+        "subject": "⏭ Duplicate topic skipped",
+        "emailType": "text",
+        "message": "Hi,\n\nThe topic '{{ $json.topic }}' was already published recently, so this run was skipped to keep the channel original.\n\nRun: {{ $json.run_id }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "yt-orchestrator-16",
+      "name": "Notify Duplicate Skipped",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1000,
+        -120
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {},
+      "id": "yt-orchestrator-17",
+      "name": "Stop (duplicate)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 /data/worker/dedupe.py record-run --request-id '{{ $json.run_id }}' --topic '{{ $json.topic }}' --status started"
+      },
+      "id": "yt-orchestrator-18",
+      "name": "Record Run (started)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        120
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-trend",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-19",
+      "name": "Module Trend Research",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-script",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-20",
+      "name": "Module Script Generation",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-assets",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-21",
+      "name": "Module Asset Collection",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-voice",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-22",
+      "name": "Module Voice Generation",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-subtitles",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-23",
+      "name": "Module Subtitles",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        2000,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-assemble",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-24",
+      "name": "Module Video Assembly",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-captions",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-25",
+      "name": "Module Captions SEO",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        2400,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-upload",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-26",
+      "name": "Module YouTube Upload",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        2600,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 -c \"import json,base64,sys; print(base64.b64encode(json.dumps(json.load(open(sys.argv[1]))).encode()).decode())\" {{ $json.run_dir }}/captions.json"
+      },
+      "id": "yt-orchestrator-27",
+      "name": "Read captions.json",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        2800,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// Decode captions.json and flatten it so the Upload module can read\n// title/description/tags directly from $json.\nconst cur = $input.first().json;\nlet dec = {};\ntry {\n  dec = JSON.parse(Buffer.from(cur.stdout || '', 'base64').toString('utf-8'));\n} catch (e) {\n  dec = { error: e.message };\n}\nreturn [{\n  json: {\n    ...cur,\n    ...dec,\n    tags_csv: dec.tags || '',\n    privacy_status: $env.YOUTUBE_UPLOAD_PRIVACY || 'unlisted',\n  },\n}];\n"
+      },
+      "id": "yt-orchestrator-28",
+      "name": "Decode Captions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3000,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-mod-upload",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-orchestrator-29",
+      "name": "Module YouTube Upload (with captions)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        3200,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 -c \"import json,base64,sys; print(base64.b64encode(json.dumps(json.load(open(sys.argv[1]))).encode()).decode())\" {{ $json.run_dir }}/upload.json"
+      },
+      "id": "yt-orchestrator-30",
+      "name": "Read upload.json",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        3400,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// stdout of the previous Execute Command holds base64 JSON -> decode into json\nconst out = $input.first().json.stdout || '';\ntry {\n  const decoded = JSON.parse(Buffer.from(out, 'base64').toString('utf-8'));\n  return [{ json: { ...$input.first().json, decoded } }];\n} catch (e) {\n  return [{ json: { ...$input.first().json, decoded: { error: e.message, raw: out.slice(0, 200) } } }];\n}\n"
+      },
+      "id": "yt-orchestrator-31",
+      "name": "Decode Upload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 /data/worker/report.py --dir {{ $json.run_dir }}"
+      },
+      "id": "yt-orchestrator-32",
+      "name": "Build Completion Report",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        3800,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 -c \"import json,base64,sys; print(base64.b64encode(json.dumps(json.load(open(sys.argv[1]))).encode()).decode())\" {{ $json.run_dir }}/report.json"
+      },
+      "id": "yt-orchestrator-33",
+      "name": "Read report.json",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        4000,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// stdout of the previous Execute Command holds base64 JSON -> decode into json\nconst out = $input.first().json.stdout || '';\ntry {\n  const decoded = JSON.parse(Buffer.from(out, 'base64').toString('utf-8'));\n  return [{ json: { ...$input.first().json, decoded } }];\n} catch (e) {\n  return [{ json: { ...$input.first().json, decoded: { error: e.message, raw: out.slice(0, 200) } } }];\n}\n"
+      },
+      "id": "yt-orchestrator-34",
+      "name": "Decode Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4200,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// Compose the completion email from report.json (already decoded)\nconst d = $input.first().json.decoded || {};\nconst warnings = (d.warnings || []).length\n  ? (d.warnings || []).map(w => '  ⚠ ' + w).join('\\n')\n  : '  ✔ none';\nconst errors = (d.errors || []).length\n  ? (d.errors || []).map(e => '  ✖ ' + e).join('\\n')\n  : '  ✔ none';\nconst body = [\n  '🎬 Short ' + (d.ok ? 'published' : 'processing finished') + '!',\n  '',\n  'Title: ' + (d.title || '—'),\n  'Link: ' + (d.video_url || '— (see report.json)'),\n  'Uploaded: ' + (d.uploaded_at || '—') + '  (privacy: ' + (d.privacy || 'unlisted') + ')',\n  'Duration: ' + (d.duration_s ? d.duration_s + 's' : '—'),\n  'Hashtags: ' + (d.hashtags || []).join(' '),\n  '',\n  'Description:',\n  (d.description || '—').slice(0, 500),\n  '',\n  'Warnings:',\n  warnings,\n  '',\n  'Errors:',\n  errors,\n].join('\\n');\nreturn [{\n  json: {\n    ...$input.first().json,\n    email_to: $env.EMAIL_TO,\n    email_subject: '✅ YouTube Short published: ' + (d.title || '').slice(0, 80),\n    email_body: body,\n  },\n}];\n"
+      },
+      "id": "yt-orchestrator-35",
+      "name": "Compose Completion Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "emailType": "text",
+        "message": "={{ $json.email_body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "yt-orchestrator-36",
+      "name": "Send Completion Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        4600,
+        260
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 /data/worker/dedupe.py update-run --request-id '{{ $json.run_id }}' --field video_url --value '{{ $json.decoded.video_url }}' && python3 /data/worker/dedupe.py update-run --request-id '{{ $json.run_id }}' --field status --value uploaded"
+      },
+      "id": "yt-orchestrator-37",
+      "name": "Record Run (uploaded)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        4800,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Run": {
+      "main": [
+        [
+          {
+            "node": "Write request.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write request.json": {
+      "main": [
+        [
+          {
+            "node": "Duplicate Topic Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate Topic Check": {
+      "main": [
+        [
+          {
+            "node": "Is Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Notify Duplicate Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Run (started)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Duplicate Skipped": {
+      "main": [
+        [
+          {
+            "node": "Stop (duplicate)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Run (started)": {
+      "main": [
+        [
+          {
+            "node": "Module Trend Research",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module Trend Research": {
+      "main": [
+        [
+          {
+            "node": "Module Script Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module Script Generation": {
+      "main": [
+        [
+          {
+            "node": "Module Asset Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module Asset Collection": {
+      "main": [
+        [
+          {
+            "node": "Module Voice Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module Voice Generation": {
+      "main": [
+        [
+          {
+            "node": "Module Subtitles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module Subtitles": {
+      "main": [
+        [
+          {
+            "node": "Module Video Assembly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module Video Assembly": {
+      "main": [
+        [
+          {
+            "node": "Module Captions SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module Captions SEO": {
+      "main": [
+        [
+          {
+            "node": "Module YouTube Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module YouTube Upload": {
+      "main": [
+        [
+          {
+            "node": "Read captions.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read captions.json": {
+      "main": [
+        [
+          {
+            "node": "Decode Captions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decode Captions": {
+      "main": [
+        [
+          {
+            "node": "Module YouTube Upload (with captions)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Module YouTube Upload (with captions)": {
+      "main": [
+        [
+          {
+            "node": "Read upload.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read upload.json": {
+      "main": [
+        [
+          {
+            "node": "Decode Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decode Upload": {
+      "main": [
+        [
+          {
+            "node": "Build Completion Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Completion Report": {
+      "main": [
+        [
+          {
+            "node": "Read report.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read report.json": {
+      "main": [
+        [
+          {
+            "node": "Decode Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decode Report": {
+      "main": [
+        [
+          {
+            "node": "Compose Completion Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose Completion Email": {
+      "main": [
+        [
+          {
+            "node": "Send Completion Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Completion Email": {
+      "main": [
+        [
+          {
+            "node": "Record Run (uploaded)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "yt-orchestrator",
+  "tags": []
+}

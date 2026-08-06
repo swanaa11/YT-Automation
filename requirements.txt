@@ -1,0 +1,20 @@
+# Core (always needed)
+requests>=2.31
+python-dotenv>=1.0
+Pillow>=10.0
+
+# Optional — trend research extras
+feedparser>=6.0          # Google Trends RSS (free, no key)
+
+# Optional — LLM via Ollama is a plain HTTP call (no SDK needed)
+
+# Optional — fallback YouTube uploader (only if you don't use n8n's YouTube node)
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.1
+google-auth>=2.23
+
+# Voice — Edge TTS (free, no API key)
+edge-tts>=6.1
+
+# Optional — local whisper for caption timing verification (heavy; not required)
+# faster-whisper>=1.0

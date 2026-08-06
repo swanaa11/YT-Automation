@@ -1,0 +1,287 @@
+{
+  "name": "YT — 02 Gmail Intake",
+  "nodes": [
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "event": "messageReceived",
+        "simple": true,
+        "maxResults": 5,
+        "pollTimes": {
+          "mode": "custom",
+          "item": [
+            {
+              "cronExpression": "*/1 * * * *"
+            }
+          ]
+        },
+        "filters": {
+          "includeSpamTrash": false,
+          "includeDrafts": false,
+          "q": "=from:{{ $env.EMAIL_TO }} AND (subject:\"Topic\" OR subject:\"Short\")",
+          "readStatus": "unread"
+        }
+      },
+      "id": "yt-gmail-intake-2",
+      "name": "Gmail Trigger (reply watcher)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "get",
+        "messageId": "={{ $json.id }}",
+        "simple": false
+      },
+      "id": "yt-gmail-intake-3",
+      "name": "Get Full Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "\n// Parse the reply email into {topic, reference_url, notes} + build request.json\nconst item = $input.first().json;\nconst msgId = item.id || item.messageId || '';\nconst threadId = item.threadId || '';\n\n// Get the body text (Gmail Get with simple=false gives .text)\nlet body = item.text || item.textAsHtml || item.snippet || '';\nbody = body\n  .replace(/<br\\s*\\/?>/gi, '\\n')\n  .replace(/<\\/p>/gi, '\\n')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ')\n  .replace(/&amp;/g, '&')\n  .replace(/&lt;/g, '<')\n  .replace(/&gt;/g, '>')\n  .replace(/&quot;/g, '\"')\n  .replace(/&#39;/g, \"'\")\n  .replace(/\\r/g, '\\n')\n  .replace(/\\n{3,}/g, '\\n\\n');\n\n// Drop quoted reply history (\"On ... wrote:\" / \">\" lines)\nbody = body.replace(/On\\s+.+?wrote:\\s*[\\s\\S]*$/i, ' ')\n           .replace(/^>.*$/gm, ' ')\n           .replace(/From:\\s*[\\s\\S]*$/i, ' ');\n\n// Section parser: \"Topic:\" / \"Reference Short:\" / \"Additional Notes:\"\nconst sections = [];\nconst lines = body.split('\\n').map(l => l.trim()).filter(Boolean);\nlet current = null;\nfor (const line of lines) {\n  const m = line.match(/^(Topic|Reference Short|Additional Notes)\\s*:?\\s*(.*)$/i);\n  if (m) {\n    current = { key: m[1].toLowerCase().replace(/[^a-z]/g, ''), text: m[2].trim() };\n    sections.push(current);\n  } else if (current) {\n    current.text += ' ' + line;\n  }\n}\nlet topic = '', reference = '', notes = '';\nfor (const s of sections) {\n  if (s.key === 'topic') topic = s.text;\n  else if (s.key === 'referenceshort') reference = s.text;\n  else if (s.key === 'additionalnotes') notes = s.text;\n}\nif (!topic && lines.length) topic = lines[0]; // fallback: first line\n\nconst urlMatch = reference.match(/https?:\\/\\/[^\\s]+/i);\nconst referenceUrl = urlMatch ? urlMatch[0] : reference;\n\nconst requestId = 'run-' + Date.now() + '-' + Math.floor(1000 + Math.random() * 9000);\nconst request = {\n  request_id: requestId,\n  topic: topic.trim(),\n  reference_url: referenceUrl || '',\n  notes: notes.trim(),\n  source_email: (item.from && item.from.text) ? item.from.text : '',\n  msg_id: msgId,\n  thread_id: threadId,\n  received_at: new Date().toISOString(),\n};\n\nconst missing = !request.topic;\nconst runId = requestId;\nconst runDir = $env.RUNS_DIR + '/' + runId;\nreturn [{\n  json: {\n    ...request,\n    request_b64: Buffer.from(JSON.stringify(request)).toString('base64'),\n    msg_id: msgId,\n    run_id: runId,\n    run_dir: runDir,\n    skip: missing ? true : undefined,\n    skip_reason: missing ? 'No topic found in email body' : undefined,\n  },\n}];\n"
+      },
+      "id": "yt-gmail-intake-4",
+      "name": "Parse Topic / Reference / Notes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 /data/worker/dedupe.py is-seen-msg --msg-id '{{ $json.msg_id }}'"
+      },
+      "id": "yt-gmail-intake-5",
+      "name": "Check Email Already Processed",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        600,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "seen-check",
+              "leftValue": "={{ $json.exitCode }}",
+              "rightValue": "1",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "yt-gmail-intake-6",
+      "name": "Already Seen?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "yt-gmail-intake-7",
+      "name": "Stop (already processed)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "mkdir -p {{ $json.run_dir }} && echo '{{ $json.request_b64 }}' | base64 -d > {{ $json.run_dir }}/request.json && echo WRITTEN"
+      },
+      "id": "yt-gmail-intake-8",
+      "name": "Write request.json",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        120
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "python3 /data/worker/dedupe.py mark-msg --msg-id '{{ $json.msg_id }}' --request-id '{{ $json.request_id }}'"
+      },
+      "id": "yt-gmail-intake-9",
+      "name": "Mark Email Processed",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        120
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 60000
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": "yt-orchestrator",
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "yt-gmail-intake-10",
+      "name": "Run Orchestrator",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        120
+      ]
+    }
+  ],
+  "connections": {
+    "Gmail Trigger (reply watcher)": {
+      "main": [
+        [
+          {
+            "node": "Get Full Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Full Email": {
+      "main": [
+        [
+          {
+            "node": "Parse Topic / Reference / Notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Topic / Reference / Notes": {
+      "main": [
+        [
+          {
+            "node": "Check Email Already Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Email Already Processed": {
+      "main": [
+        [
+          {
+            "node": "Already Seen?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already Seen?": {
+      "main": [
+        [
+          {
+            "node": "Stop (already processed)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Write request.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write request.json": {
+      "main": [
+        [
+          {
+            "node": "Mark Email Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Email Processed": {
+      "main": [
+        [
+          {
+            "node": "Run Orchestrator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "yt-gmail-intake",
+  "tags": []
+}

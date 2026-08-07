@@ -75,15 +75,24 @@ chosen by **you** via a simple email reply, everything else fully automated, on 
 └── docs/                       ← the full manual
 ```
 
-## 🚀 Quick start (5 commands)
+## 🚀 Quick start
+
+**Best free hosting: Oracle Cloud Always Free VM** (free forever, enough power
+for n8n + ffmpeg). Full guide: **[docs/DEPLOY-ORACLE.md](docs/DEPLOY-ORACLE.md)**.
 
 ```bash
+# On your always-on machine (VPS / old PC / Raspberry Pi):
 git clone https://github.com/swanaa11/YT-Automation.git
 cd YT-Automation
 cp .env.example .env        # edit: EMAIL_TO, GEMINI_API_KEY, YOUTUBE_API_KEY, …
 docker compose up -d --build
-# open http://<server>:5678 → create Gmail & YouTube OAuth credentials → import workflows/
+# open http://<host>:5678 → create Gmail & YouTube OAuth credentials → import workflows/
 ```
+
+> ⚠️ **Not on Vercel/Render-free:** n8n needs an always-on process, shell +
+> ffmpeg, and persistent storage — serverless platforms can't provide them
+> (see docs/DEPLOY-ORACLE.md §0). Render free instances also sleep on idle,
+> which breaks the scheduler.
 
 **Offline smoke test first (no keys needed, 2 min):**
 
@@ -99,7 +108,8 @@ first run, cron tuning).
 
 | File | Contents |
 |---|---|
-| [docs/INSTALL.md](docs/INSTALL.md) | Full deployment: VPS, Docker, credentials (Gmail/YouTube OAuth, Gemini, Pexels/Pixabay), import, first run, env vars, folder structure, cost table |
+| [docs/DEPLOY-ORACLE.md](docs/DEPLOY-ORACLE.md) | **Free-forever deployment on Oracle Cloud Always Free** (recommended) |
+| [docs/INSTALL.md](docs/INSTALL.md) | Generic deployment: VPS, Docker, credentials (Gmail/YouTube OAuth, Gemini, Pexels/Pixabay), import, first run, env vars, folder structure, cost table |
 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Node-by-node explanation of every workflow, the data contracts between modules, how to re-run / swap modules |
 | [docs/PROMPTS.md](docs/PROMPTS.md) | Every AI prompt template (trend brief, script, SEO captions) + prompt engineering notes |
 | [docs/FFMPEG.md](docs/FFMPEG.md) | The ffmpeg recipes: zoompan, xfade chain math, karaoke .ass, sidechain ducking, loudnorm |
